@@ -200,6 +200,70 @@ jobs:
                   rejects(beam, 'C30', **params)
               rejects(shear, 'C30','kiris',300,500,50,aralik=0)
               rejects(s['etkilesim'], 'C30', 0)
+              # TS 500 slenderness and stability. All reference lengths in mm.
+              mag, bi, story = s['buyut'], s['cift'], s['kat_etkisi']
+              def axis(**kw):
+                  data = dict(boy=4800, k=1., rm=.5, m1=80, m2=80, otelenir=False)
+                  data.update(kw)
+                  return mag(30, 350, 350, 800, **data)
+              
+              nk = math.pi**2*.4*32000*(350**4/12)/(1.5*4800**2*1000)
+              close(axis()['Nk'], nk)
+              close(axis()['Md'], 80/(1-1040/nk))
+              close(axis(m1=-80)['Cm'], .4)
+              close(axis(m1=-80)['sinir'], 40)
+              close(axis(m1=80,m2=-30)['Cm'], .45)
+              close(axis(m1=0,m2=0,boy=2000)['Md'], 20.4)
+              close(axis(ara_m=100)['M0'], 100)
+              close(axis(boy=22*350/math.sqrt(12))['katsayi'], 1)
+              close(axis(boy=100*350/math.sqrt(12),rm=.4)['narinlik'], 100)
+              rejects(axis, boy=101*350/math.sqrt(12))
+              rejects(axis, rm=1.1)
+              rejects(axis, k=0)
+              rejects(axis, otelenir=True)
+              rejects(axis, otelenir=True, kat_nd=4600, kat_nk=10000)
+              sway = axis(otelenir=True, kat_nd=4500, kat_nk=10000)
+              close(sway['katsayi'], 1/(1-1.3*.45))
+              long = axis(boy=8500, otelenir=True, kat_nd=3000, kat_nk=10000)
+              assert long['carpim']
+              close(long['katsayi'], long['beta']/(1-1.3*.3))
+              rejects(mag,30,350,350,2000,boy=9950,k=1,rm=1,m1=50,m2=70,otelenir=False)
+              close(story([(9000,3000,12,400)],8,3)['beta_II'], 1)
+              floor = story([(5000,3000,15,400),(4000,3000,9,250)],8,3)
+              close(floor['theta'][0], .1125)
+              close(floor['theta'][1], .048)
+              close(floor['beta_II'], 1.03)
+              rejects(story, [],8,3)
+              rejects(story, [(5000,3000,5,0)],8,3)
+              # Analytic diagonal: triangular block x+y>=100 in a 350 mm square, four corner bars.
+              a_bar = 121*math.pi
+              n0 = 17*(250**2/2-a_bar)
+              m0 = 17*(250**2/2*(175-250/3)-a_bar*125)
+              for x0,y0 in [(125,125),(-125,125),(125,-125),(-125,-125)]:
+                  strain = .003*(1-(350-x0-y0)*.82/250)
+                  force = a_bar*max(-420/1.15,min(420/1.15,200000*strain))
+                  n0 += force
+                  m0 += y0*force
+              ref = bi('C30', n0/1000,1000,1,1,adet=2,cap=22)
+              close(ref['aci'],45)
+              close(ref['Mrx'],m0/1e6)
+              close(ref['Mry'],m0/1e6)
+              rejects(bi,'C30',800,1000,0,0)
+              for f in blocks:
+                  grade = f'C{f}'
+                  mx = bi(grade,800,1000,100,0)
+                  close(mx['Mrx'],col(grade,800,1000)['Mr'])
+                  close(mx['Mry'],0)
+                  my = bi(grade,800,1000,0,100,adet=2,cap=22,b=350,h=400)
+                  close(my['Mry'],col(grade,800,1000,adet=2,cap=22,b=400,h=350)['Mr'])
+                  pair = s['narin_kolon'](grade,800,1000,s['ex'],s['ey'])
+                  close(pair['artik'],0)
+                  close(pair['yon_hatasi'],0)
+                  close(pair['Mrx']*pair['oran'],pair['x']['Md'])
+                  close(pair['Mry']*pair['oran'],pair['y']['Md'])
+                  reverse = bi(grade,800,1000,-2*pair['x']['Md'],2*pair['y']['Md'])
+                  close(reverse['oran'],2*pair['oran'])
+              print('Stability and biaxial tests passed: 10 grades, both axes, triangular block, sway, drift and limits')
               print('RC passed: 10 classes, 20 beam directions, 20 column benchmarks, 110 N-M points, 20 shear cases')
 
           paths = sorted(p for p in Path('.').rglob('*.ipynb') if '.ipynb_checkpoints' not in p.parts)
