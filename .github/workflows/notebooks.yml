@@ -6,7 +6,7 @@ permissions:
 jobs:
   notebooks:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 25
     env:
       OPENBLAS_NUM_THREADS: "1"
     steps:
@@ -511,4 +511,6 @@ jobs:
                   check_concrete(book)
                   assert scope['beton'] == 'C30'
                   assert (scope['fck1'], scope['fck2'], scope['fctk'], scope['Ec']) == (30, 37, 1.9, 32000)
+              if path.stem == 'P01_Ex4_NonlinearSSI' and 'real_suite' in scope:
+                  scope['real_suite'](workers=2)
           print(f'Passed {len(paths)} notebooks')
