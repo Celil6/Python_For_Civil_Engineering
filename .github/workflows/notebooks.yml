@@ -40,6 +40,63 @@ jobs:
               periods: ['5', '3', '4', '4'] + trials * 2,
               concrete: ['', 'C99', ' c30 '],
           }
+          # TS 500 Table 3.2 (MPa): cylinder, equivalent cube, fctk, Ec at 28 days.
+          reference = {
+              'C16': (16, 20, 1.4, 27000),
+              'C18': (18, 22, 1.5, 27500),
+              'C20': (20, 25, 1.6, 28000),
+              'C25': (25, 30, 1.8, 30000),
+              'C30': (30, 37, 1.9, 32000),
+              'C35': (35, 45, 2.1, 33000),
+              'C40': (40, 50, 2.2, 34000),
+              'C45': (45, 55, 2.3, 36000),
+              'C50': (50, 60, 2.5, 37000),
+          }
+
+          def run_cell(book, index, answers=(), **initial):
+              reader = Mock(side_effect=answers)
+              env = dict(initial, input=reader)
+              cell = book.cells[index]
+              assert cell.cell_type == 'code', index
+              exec(compile(cell.source, f'{path} cell {index}', 'exec'), env)
+              assert reader.call_count == len(answers), (index, answers)
+              return env
+
+          def check_concrete(book):
+              table = run_cell(book, 2)['concrete']
+              assert set(table) == set(reference)
+              fields = ('fck_sil', 'fck_kup', 'fctk', 'Ec')
+              for grade, row in reference.items():
+                  assert tuple(table[grade][key] for key in fields) == row, grade
+                  if row[0] < 25:
+                      continue
+                  for answer in (grade, f' {grade.lower()}/{row[1]} '):
+                      result = run_cell(book, 3, [answer], concrete=table)
+                      assert result['beton'] == grade
+                      assert tuple(result[k] for k in ('fck1', 'fck2', 'fctk', 'Ec')) == row, grade
+              # TBDY 7.2.5.1 minimum and limits of this lesson's table.
+              for bad in ('C16', 'C18', 'C20', 'C20/25', 'C24', 'C30/45', 'C50/61',
+                          'C55/67', 'C80', 'C90', 'C25/', 'C30/37/45', '  '):
+                  result = run_cell(book, 3, [bad, 'C25/30'], concrete=table)
+                  assert result['beton'] == 'C25', bad
+              print('Verified 36 table values, 12 valid selections and 13 rejected inputs')
+
+          def check_periods(book):
+              def verify(env, seconds, keys=('T', 'f', 'w')):
+                  period, hz, omega = (env[k] for k in keys)
+                  assert period == seconds
+                  assert math.isclose(hz * seconds, 1, rel_tol=1e-12)
+                  assert math.isclose(omega * seconds, math.tau, rel_tol=1e-12)
+
+              for index, seconds in ((21, 20), (27, 20), (58, 12)):
+                  verify(run_cell(book, index), seconds)
+              for index, keys in [(59, ('T', 'f', 'w')), (61, ('period', 'frequency', 'angular_frequency'))]:
+                  for answer, seconds in [('0.5', 0.5), (' 1,25 ', 1.25), ('1', 1), ('5', 5), ('1e-3', 0.001)]:
+                      verify(run_cell(book, index, [answer]), seconds, keys)
+                  for bad in ('', 'abc', '0', '-1', 'nan', 'inf', '-inf', '1e-310', '1e400', '1,2,3'):
+                      verify(run_cell(book, index, [bad, '2.5']), 2.5, keys)
+              print('Verified 3 fixed and 30 interactive frequency cases')
+
           paths = sorted(p for p in Path('.').rglob('*.ipynb') if '.ipynb_checkpoints' not in p.parts)
           required = set(expected) | {concrete, 'P01.2_Data_Types'}
           missing = required - {p.stem for p in paths}
@@ -70,11 +127,13 @@ jobs:
               assert not errors, errors
               assert reader.call_count == len(inputs), path
               if path.stem == periods:
+                  check_periods(book)
                   for key in ('f', 'frequency'):
                       assert math.isclose(scope[key], 0.4), key
                   for key in ('w', 'angular_frequency'):
                       assert math.isclose(scope[key], 0.8 * math.pi), key
               if path.stem == concrete:
+                  check_concrete(book)
                   assert scope['beton'] == 'C30'
                   assert (scope['fck1'], scope['fck2'], scope['fctk'], scope['Ec']) == (30, 37, 1.9, 32000)
           print(f'Passed {len(paths)} notebooks')
