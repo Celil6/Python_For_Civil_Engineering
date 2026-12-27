@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install nbformat==5.10.4 ipython==8.37.0 numpy==2.2.6
+      - run: python -m pip install nbformat==5.10.4 ipython==8.37.0 numpy==2.2.6 openseespy==3.7.1.2 openseespylinux==3.7.1.2
       - name: Validate notebooks and run lessons with sample inputs
         shell: python
         run: |
