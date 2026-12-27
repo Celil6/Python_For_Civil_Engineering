@@ -6,7 +6,7 @@ permissions:
 jobs:
   notebooks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       OPENBLAS_NUM_THREADS: "1"
     steps:
@@ -469,7 +469,7 @@ jobs:
               print('3D checks passed: cantilever, torsion, wall, foundation equilibrium, modal response, strain limits')
 
           paths = sorted(p for p in Path('.').rglob('*.ipynb') if '.ipynb_checkpoints' not in p.parts)
-          required = set(expected) | {concrete, 'P01.2_Data_Types', 'P01_Ex2_RC_Sections', 'P01_Ex3_Building3D'}
+          required = set(expected) | {concrete, 'P01.2_Data_Types', 'P01_Ex2_RC_Sections', 'P01_Ex3_Building3D', 'P01_Ex4_NonlinearSSI'}
           missing = required - {p.stem for p in paths}
           assert not missing, missing
           for path in paths:
@@ -511,6 +511,6 @@ jobs:
                   check_concrete(book)
                   assert scope['beton'] == 'C30'
                   assert (scope['fck1'], scope['fck2'], scope['fctk'], scope['Ec']) == (30, 37, 1.9, 32000)
-              if path.stem == 'P01_Ex4_NonlinearSSI' and 'real_suite' in scope:
+              if path.stem == 'P01_Ex4_NonlinearSSI':
                   scope['real_suite'](workers=2)
           print(f'Passed {len(paths)} notebooks')
