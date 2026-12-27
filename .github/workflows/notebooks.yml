@@ -313,13 +313,30 @@ jobs:
               base = s['ornek_nl']
               args = ('C30',180,220,L,(9,11),(5,6))
               opts = dict(phi=.6,rotre=.0001,kusur=(8,4))
-              fine = nl(*args,**opts,bolum=40,ag=16,adim=16)
-              for key in ('w_mm','M_kNm'):
-                  error = np.max(np.abs(np.array(base[key])-np.array(fine[key][::2])))/np.max(np.abs(fine[key]))
-                  print('NL mesh relative difference',key,float(error))
-                  assert error < .01
-              more = nl(*args,**opts,adim=16)
-              np.testing.assert_allclose(base['w_mm'],more['w_mm'],atol=1e-5)
+              # Separate the three discretization effects before the combined refinement.
+              for name, params, stride in [('length',dict(bolum=40),2), ('section',dict(ag=16),1),
+                                           ('increments',dict(adim=16),1), ('combined',dict(bolum=40,ag=16,adim=16),2)]:
+                  trial = nl(*args,**opts,**params)
+                  np.testing.assert_allclose(trial['z_mm'][::stride],base['z_mm'],atol=1e-8)
+                  for key in ('w_mm','M_kNm','oranlar'):
+                      ref = np.asarray(trial[key])
+                      err = np.max(np.abs(np.asarray(base[key])-ref[::stride]),axis=0)
+                      scale = np.max(np.abs(ref),axis=0)
+                      assert np.all(np.isfinite(scale)) and np.all(scale>0), (name,key)
+                      rel = err/scale
+                      print('NL sensitivity',name,key,rel.tolist())
+                      assert np.all(rel < .01), (name,key,rel)
+                  # Include stations newly added between the original points in the peak check.
+                  assert math.isclose(base['oran'],trial['oran'],rel_tol=.01), name
+                  if name=='increments':
+                      np.testing.assert_allclose(base['w_mm'],trial['w_mm'],atol=1e-5)
+                      np.testing.assert_allclose(base['M_kNm'],trial['M_kNm'],atol=1e-5)
+              # Swapping the two physical ends must reflect the complete response in z.
+              flip = nl('C30',180,220,L,(11,9),(6,5),**opts)
+              for key in ('w_mm','M_kNm','oranlar','egri','eps0'):
+                  np.testing.assert_allclose(base[key],flip[key][::-1],rtol=1e-7,atol=1e-9)
+              assert base['kritik']+flip['kritik']==len(base['z_mm'])-1
+              print('NL end reversal passed')
               reverse = nl('C30',180,220,L,(-9,-11),(5,6),phi=.6,rotre=.0001,kusur=(-8,4))
               np.testing.assert_allclose(reverse['w_mm'],np.array(base['w_mm'])*[-1,1],atol=1e-6)
               short = nl(*args,phi=0,rotre=0,kusur=(8,4))
