@@ -64,7 +64,28 @@ jobs:
 
           def check_concrete(book):
               table = run_cell(book, 2)['concrete']
-              assert set(table) == set(reference)
+              # Independent numerical targets in MPa. Each tuple contains cube, fcm,
+              # then (fctm, fctk_0.05, Ecm) for EN 1992-1-1:2004 and :2023.
+              high = {
+                  'C55': (67, 63, (4.214294, 2.950006, 38214.206), (4.183248, 2.928273, 37801.043)),
+                  'C60': (75, 68, (4.354742, 3.048320, 39099.874), (4.306354, 3.014448, 38775.723)),
+                  'C70': (85, 78, (4.610474, 3.227332, 40742.818), (4.533414, 3.173390, 40590.257)),
+                  'C80': (95, 88, (4.838651, 3.387055, 42244.238), (4.739756, 3.317829, 42255.622)),
+              }
+              assert set(table) == set(reference) | set(high)
+              for grade, (cube, mean, first, second) in high.items():
+                  row = table[grade]
+                  assert (row['fck_sil'], row['fck_kup'], row['fcm']) == (int(grade[1:]), cube, mean), grade
+                  for edition, target in [('2004', first), ('2023', second)]:
+                      for key, expected_value in zip(('fctm', 'fctk_005', 'Ecm'), target):
+                          actual = row[edition][key]
+                          tolerance = 0.001 if key == 'Ecm' else 0.000001
+                          assert math.isclose(actual, expected_value, rel_tol=0, abs_tol=tolerance), (grade, edition, key, actual)
+                  for answer in (grade, f' {grade.lower()}/{cube} '):
+                      result = run_cell(book, 3, [answer], concrete=table)
+                      assert (result['beton'], result['fck1'], result['fck2']) == (grade, int(grade[1:]), cube)
+                      assert result['fctk'] is None and result['Ec'] is None
+                      assert result['ec2_sonuclari'] == {year: row[year] for year in ('2004', '2023')}
               fields = ('fck_sil', 'fck_kup', 'fctk', 'Ec')
               for grade, row in reference.items():
                   assert tuple(table[grade][key] for key in fields) == row, grade
@@ -76,10 +97,11 @@ jobs:
                       assert tuple(result[k] for k in ('fck1', 'fck2', 'fctk', 'Ec')) == row, grade
               # TBDY 7.2.5.1 minimum and limits of this lesson's table.
               for bad in ('C16', 'C18', 'C20', 'C20/25', 'C24', 'C30/45', 'C50/61',
-                          'C55/67', 'C80', 'C90', 'C25/', 'C30/37/45', '  '):
+                          'C55/65', 'C60/67', 'C65', 'C65/80', 'C70/75', 'C75',
+                          'C80/90', 'C81', 'C90/105', 'C90', 'C25/', 'C30/37/45', '  '):
                   result = run_cell(book, 3, [bad, 'C25/30'], concrete=table)
                   assert result['beton'] == 'C25', bad
-              print('Verified 36 table values, 12 valid selections and 13 rejected inputs')
+              print('Verified 9 TS 500 rows, 4 high-strength rows, both EC2 editions, 20 valid and 20 invalid selections')
 
           def check_periods(book):
               def verify(env, seconds, keys=('T', 'f', 'w')):
