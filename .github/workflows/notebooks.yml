@@ -354,6 +354,59 @@ jobs:
               rejects(call,'C30',180,220,dict(a,k=.85),b,nl=s['ayar'])
               cut = dict(a,boy=100*350/math.sqrt(12),rm=.2)
               assert 'x' in call('C30',180,220,cut,cut)
+              # Independent elastic benchmarks for the Hermite discretization.
+              fe, frame = s['kolon_fe'], s['cerceve_fe']
+              for kind, euler, factor in [('mafsal-mafsal',1.,1/48),('ankastre-mafsal',2.04574855,7/768),
+                                          ('mafsal-ankastre',2.04574855,7/768),('ankastre-ankastre',4.,1/192)]:
+                  ids = s['_mesnetler'](12,kind)
+                  ndof = ids.max()+1
+                  d,c,wt,*_ = s['_model']([(ids,L,1.,(0,0))],ndof)
+                  d,c = d.reshape(-1,ndof),c.reshape(-1,ndof)
+                  mat = EI*c.T@(np.repeat(wt,2)[:,None]*c)
+                  geo = d.T@(np.repeat(wt,2)[:,None]*d)
+                  inv = np.linalg.inv(np.linalg.cholesky(mat))
+                  buckling = 1/np.linalg.eigvalsh(inv@geo@inv.T)[-1]
+                  assert math.isclose(buckling,euler*math.pi**2*EI/L**2,rel_tol=.0002), (kind,buckling)
+                  mid = ids[6,0,0]
+                  close(np.linalg.inv(mat)[mid,mid],factor*L**3/EI,1e-10)
+              # Distinct equilibrium discretizations, common material model.
+              other = fe('C30',180,220,L,mesnet='mafsal-mafsal',mx=(9,11),my=(5,6),n=20,**opts)
+              err = np.max(abs(other['w_mm']-np.asarray(base['w_mm'])),axis=0)/np.max(abs(other['w_mm']),axis=0)
+              print('FE check displacement differences',err.tolist())
+              assert np.all(err<.01),err
+              assert np.max(abs(other['donme']))>0
+              for start in ('ankastre-mafsal','mafsal-ankastre','ankastre-ankastre'):
+                  z = fe('C30',180,220,L,mesnet=start,orta=(3,1.5),**opts)
+                  np.testing.assert_allclose(z['w_mm'][[0,-1]],0)
+                  for j,end in enumerate(start.split('-')):
+                      if end=='ankastre':
+                          np.testing.assert_allclose(z['donme'][j*12],0)
+                  if start=='ankastre-mafsal':
+                      fixed_left = z['w_mm']
+                  elif start=='mafsal-ankastre':
+                      np.testing.assert_allclose(z['w_mm'][::-1],fixed_left,atol=1e-6)
+                  else:
+                      np.testing.assert_allclose(z['w_mm'][::-1],z['w_mm'],atol=1e-6)
+              rejects(fe,'C30',180,220,L,mesnet='ankastre-mafsal',mx=(8,0),**opts)
+              rejects(call,'C30',180,220,a,b,nl=dict(s['ayar'],typo=1))
+              rejects(call,'C30',180,220,{},b,nl=s['ayar'])
+              rejects(nl,*args,phi=.6,rotre=0,kusur=(400,0))
+              levels = s['kat_ornegi']
+              def model(rows, **kw):
+                  return frame('C30',rows,5000,4e13,phi=.4,rotre=.00008,**kw)
+              struct = s['bina']
+              assert np.all(struct['goreli_oran']>0)
+              np.testing.assert_allclose(struct['kolon_N_kN'],[530,330,150])
+              np.testing.assert_allclose(struct['kolon_M_kNm'][:,0],struct['kolon_M_kNm'][:,1],atol=1e-6)
+              rev = model([(h,g,-q) for h,g,q in levels])
+              np.testing.assert_allclose(rev['kat_mm'],-struct['kat_mm'],atol=1e-6)
+              np.testing.assert_allclose(model([(h,g,0) for h,g,q in levels])['kat_mm'],0,atol=1e-7)
+              finer = model(levels,n=8)
+              print('FE check frame',struct['kat_mm'],finer['kat_mm'])
+              np.testing.assert_allclose(finer['kat_mm'],struct['kat_mm'],rtol=.02)
+              rejects(model,[])
+              rejects(model,levels,aks=1)
+              print('FE checks passed: four supports, two independent solvers and frame symmetry')
               print('NL passed: ten grades, Euler and secant, stability, creep, shrinkage, symmetry and convergence')
               print('Stability and biaxial tests passed: 10 grades, both axes, triangular block, sway, drift and limits')
               print('RC passed: 10 classes, 20 beam directions, 20 column benchmarks, 110 N-M points, 20 shear cases')
