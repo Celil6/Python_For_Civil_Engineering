@@ -265,6 +265,79 @@ jobs:
                   close(pair['Mry']*pair['oran'],pair['y']['Md'])
                   reverse = bi(grade,800,1000,-2*pair['x']['Md'],2*pair['y']['Md'])
                   close(reverse['oran'],2*pair['oran'])
+              # Constant-EI oracle: pin-ended column under equal end couples, exact secant solution.
+              import numpy as np
+              nl = s['dogrusal_olmayan']
+              fail = s['DengeYok']
+
+              def must_stop(fn, *args, **kwargs):
+                  try:
+                      fn(*args, **kwargs)
+                  except fail:
+                      return
+                  raise AssertionError('Expected a stopped analysis')
+
+              L, P, EI = 10800., 300000., 1.6e13
+              G = s['_fark'](60,L)
+              K = np.tile(np.diag([1e9,EI,2*EI]),(61,1,1))
+              q = np.zeros((61,3))
+              w = np.zeros((61,2))
+              rhs = np.tile([0.,1e7,5e6],(61,1))
+              _, dw = s['_duzelt'](G,P,K,rhs,q,w)
+              for axis_no, moment in enumerate([1e7,5e6]):
+                  exact = moment/P*(1/math.cos(L/2*math.sqrt(P/(EI*(axis_no+1))))-1)
+                  assert math.isclose(dw[30,axis_no],exact,rel_tol=.0005), (exact,dw[30,axis_no])
+              must_stop(s['_duzelt'],G,1.01*math.pi**2*EI/L**2,K,rhs,q,w)
+              # Constitutive tangent versus central difference, zero tensile stress and peak stress.
+              for f in blocks:
+                  ep = min(.7*(f+8)**.31,2.8)/1000
+                  e = np.array([-.0001,ep*.45,ep,ep*1.04])
+                  stress, tangent = s['_beton_nl'](e,f,1.2,0.)
+                  close(stress[0],0.)
+                  close(stress[2],f/1.5)
+                  assert tangent[3] < 0
+                  delta = 1e-9
+                  ds = (s['_beton_nl'](e+delta,f,1.2,0.)[0]-s['_beton_nl'](e-delta,f,1.2,0.)[0])/(2*delta)
+                  np.testing.assert_allclose(ds,tangent,rtol=1e-6,atol=.0001)
+                  out = nl(f'C{f}',180,220,L,(9,11),(5,6),phi=.6,rotre=.0001,kusur=(8,4),bolum=10)
+                  assert out['yontem']=='NL' and min(out['narinlik'])>100 and out['cekme_lifi']
+                  assert len(out['gecmis']) == 8 and out['gecmis'][-1][0] == 180
+                  assert all(n < 1e-5 and m < 1e-6 for _,_,n,m in out['gecmis'])
+                  wmm = np.array(out['w_mm'])
+                  np.testing.assert_allclose(wmm[[0,-1]],0,atol=1e-9)
+                  np.testing.assert_allclose(-np.diff(wmm,n=2,axis=0)/(L/10)**2,out['egri'][1:-1],atol=1e-11)
+                  bow = np.sin(np.pi*np.array(out['z_mm'])[:,None]/L)*[8,4]
+                  np.testing.assert_allclose(out['M_kNm'],np.array(out['ilk_M_kNm'])+.18*(wmm+bow),atol=1e-9)
+                  close(out['oran'], max(out['oranlar']))
+
+              base = s['ornek_nl']
+              args = ('C30',180,220,L,(9,11),(5,6))
+              opts = dict(phi=.6,rotre=.0001,kusur=(8,4))
+              fine = nl(*args,**opts,bolum=40,ag=16,adim=16)
+              for key in ('w_mm','M_kNm'):
+                  error = np.max(np.abs(np.array(base[key])-np.array(fine[key][::2])))/np.max(np.abs(fine[key]))
+                  print('NL mesh relative difference',key,float(error))
+                  assert error < .01
+              more = nl(*args,**opts,adim=16)
+              np.testing.assert_allclose(base['w_mm'],more['w_mm'],atol=1e-5)
+              reverse = nl('C30',180,220,L,(-9,-11),(5,6),phi=.6,rotre=.0001,kusur=(-8,4))
+              np.testing.assert_allclose(reverse['w_mm'],np.array(base['w_mm'])*[-1,1],atol=1e-6)
+              short = nl(*args,phi=0,rotre=0,kusur=(8,4))
+              creep = nl(*args,phi=.6,rotre=0,kusur=(8,4))
+              assert np.max(creep['w_mm']) > np.max(short['w_mm'])
+              assert not np.allclose(creep['eps0'],base['eps0'])
+              must_stop(nl,*args,**opts,iterasyon=1)
+              rejects(nl,*args,**opts,bolum=5)
+              rejects(nl,*args,phi=-1,rotre=0,kusur=(0,0))
+              rejects(nl,'C30',180,220,L,(0,0),(0,0),**opts)
+              call = s['narin_kolon']
+              a,b = s['nlx'],s['nly']
+              rejects(call,'C30',180,220,a,b)
+              rejects(call,'C30',180,220,dict(a,otelenir=True),b,nl=s['ayar'])
+              rejects(call,'C30',180,220,dict(a,k=.85),b,nl=s['ayar'])
+              cut = dict(a,boy=100*350/math.sqrt(12),rm=.2)
+              assert 'x' in call('C30',180,220,cut,cut)
+              print('NL passed: ten grades, Euler and secant, stability, creep, shrinkage, symmetry and convergence')
               print('Stability and biaxial tests passed: 10 grades, both axes, triangular block, sway, drift and limits')
               print('RC passed: 10 classes, 20 beam directions, 20 column benchmarks, 110 N-M points, 20 shear cases')
 
