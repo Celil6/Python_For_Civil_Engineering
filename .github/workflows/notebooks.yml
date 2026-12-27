@@ -119,8 +119,91 @@ jobs:
                       verify(run_cell(book, index, [bad, '2.5']), 2.5, keys)
               print('Verified 3 fixed and 30 interactive frequency cases')
 
+          def check_rc(s):
+              beam, col, shear = s['kiris'], s['kolon'], s['kesme']
+              def close(x, y, tol=1e-7):
+                  assert math.isclose(x, y, rel_tol=1e-9, abs_tol=tol), (x, y)
+
+              def rejects(fn, *args, **kwargs):
+                  try:
+                      fn(*args, **kwargs)
+                  except ValueError:
+                      return
+                  raise AssertionError((fn.__name__, args, kwargs))
+
+              # Independent tabulation: cube, equivalent depth and stress factors.
+              blocks = {25:(30,.85,.85), 30:(37,.82,.85), 35:(45,.79,.85), 40:(50,.76,.85),
+                        45:(55,.73,.85), 50:(60,.70,.85), 55:(67,.7875,.975),
+                        60:(75,.775,.95), 70:(85,.75,.90), 80:(95,.725,.85)}
+              assert set(s['SINIF']) == set(blocks)
+              for f, (cube, lam, eta) in blocks.items():
+                  grade = f'C{f}/{cube}'
+                  stress = eta*f/1.5
+                  assert s['ornek'](grade) == s['ornek'](f' c{f} ')
+                  # Closed form at x=h/2. Symmetric steel forces cancel. One layer displaces concrete.
+                  area = 300*math.pi
+                  a = lam*175
+                  n = stress*(350*a-area)/1000
+                  for steel, fy in [('B420C',420), ('B500C',500)]:
+                      # At x=175 steel strain is 0.003*125/175. B500C can remain elastic.
+                      fs = min(fy/1.15, 600*125/175)
+                      m = (stress*(350*a*(175-a/2)-area*125) + 250*fs*area)/1e6
+                      c = col(grade, n, 0.40*f*350**2/1000, celik=steel)
+                      close(c['Mr'], m)
+                      close(c['x'], 175)
+                      close(c['M_min'], n*.0255)
+                      close(c['Nd_sinir'], .6*f*350**2/1000)
+                      close(c['Ndm_sinir'], .4*f*350**2/1000)
+                      close(c['artik'], 0)
+                  points = s['etkilesim'](grade)
+                  assert len(points) == 11 and all(m > minimum for _, m, minimum in points)
+                  close(points[-1][0], .4*f*350**2/1000)
+                  for n0, m0, _ in points:
+                      close(col(grade, n0, n0)['artik'], 0)
+                  pos, neg = beam(grade)
+                  close(pos['Mr'], beam(grade, ust=4, alt=3)[1]['Mr'])
+                  assert pos['Mr'] > neg['Mr'] > 0
+                  # Independent strip integration for steel voids instead of the segment formula.
+                  for result, counts in [(pos, (3,4)), (neg, (4,3))]:
+                      x = result['x']
+                      depth = lam*x
+                      close(result['a'], depth)
+                      force = stress*300*depth
+                      moment = force*(250-depth/2)
+                      for y, count in zip((50,450), counts):
+                          steel_force = count*100*math.pi*max(-420/1.15, min(420/1.15, 600*(x-y)/x))
+                          force += steel_force
+                          moment += steel_force*(250-y)
+                          height = min(20, max(0, depth-y+10))
+                          if height:
+                              step = height/5000
+                              for j in range(5000):
+                                  z = (j+.5)*step-10
+                                  displaced = stress*count*step*2*math.sqrt(100-z*z)
+                                  force -= displaced
+                                  moment -= displaced*(250-y-z)
+                      close(force/1000, 0, .001)
+                      close(moment/1e6, result['Mr'], .001)
+                  for kind, b, h, aw in [('kiris',300,500,135000), ('kolon',350,350,122500)]:
+                      v = shear(grade, kind, b, h, 50)
+                      close(v['Vr'], 50*math.pi/75*(420/1.15)*(h-50)/1000)
+                      close(v['Vd_sinir'], .22*(f/1.5)*b*(h-50)/1000)
+                      close(v['Ve_sinir'], .85*aw*math.sqrt(f)/1000)
+                      close(v['ortak'], min(v['Vr'],v['Vd_sinir'],v['Ve_sinir']))
+              for grade in ('C20','C25/35','C65','C75','C80/90','C90'):
+                  rejects(beam, grade)
+              for args in [(-1,0),(0,-1),(float('nan'),1),(500,1470.01),(2205.01,1200)]:
+                  rejects(col, 'C30', *args)
+              for params in [dict(b=290),dict(cap=12),dict(adet=2,cap=14),dict(cap=36),dict(pas=180)]:
+                  rejects(col, 'C30', 500, 1200, **params)
+              for params in [dict(celik='S220'),dict(alt=1),dict(alt=3.5),dict(b=240),dict(cap=32)]:
+                  rejects(beam, 'C30', **params)
+              rejects(shear, 'C30','kiris',300,500,50,aralik=0)
+              rejects(s['etkilesim'], 'C30', 0)
+              print('RC passed: 10 classes, 20 beam directions, 20 column benchmarks, 110 N-M points, 20 shear cases')
+
           paths = sorted(p for p in Path('.').rglob('*.ipynb') if '.ipynb_checkpoints' not in p.parts)
-          required = set(expected) | {concrete, 'P01.2_Data_Types'}
+          required = set(expected) | {concrete, 'P01.2_Data_Types', 'P01_Ex2_RC_Sections'}
           missing = required - {p.stem for p in paths}
           assert not missing, missing
           for path in paths:
@@ -148,6 +231,8 @@ jobs:
                       assert want is None, f'{label} should demonstrate {want}'
               assert not errors, errors
               assert reader.call_count == len(inputs), path
+              if path.stem == 'P01_Ex2_RC_Sections':
+                  check_rc(scope)
               if path.stem == periods:
                   check_periods(book)
                   for key in ('f', 'frequency'):
